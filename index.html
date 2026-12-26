@@ -2,146 +2,375 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
-  <title>AI メモ</title>
-  <link rel="stylesheet" href="style.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f6f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)">
+  <title>メモ</title>
+  <style>
+    :root {
+      --bg: #f6f6f3;
+      --surface: #ffffff;
+      --text: #1d1d1f;
+      --muted: #6e6e73;
+      --border: #e3e3df;
+      --accent: #2f6fed;
+      --accent-text: #ffffff;
+      --danger: #d93025;
+      --selected: #e8effd;
+      --mark: #ffe58a;
+      --radius: 12px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1c1c1e;
+        --surface: #2a2a2d;
+        --text: #f2f2f7;
+        --muted: #a1a1a6;
+        --border: #3a3a3d;
+        --accent: #5a8dff;
+        --danger: #ff6b5e;
+        --selected: #2f3a52;
+        --mark: #6b5a12;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-text-size-adjust: 100%;
+    }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    .app { display: flex; height: 100dvh; height: 100vh; }
+    @supports (height: 100dvh) { .app { height: 100dvh; } }
+
+    /* ---------- 一覧 ---------- */
+    .list-pane {
+      display: flex; flex-direction: column;
+      width: 100%; min-width: 0;
+      background: var(--bg);
+    }
+    .list-header {
+      padding: calc(12px + env(safe-area-inset-top)) 16px 8px;
+      padding-left: calc(16px + env(safe-area-inset-left));
+      padding-right: calc(16px + env(safe-area-inset-right));
+    }
+    .list-header h1 { font-size: 26px; margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; }
+    .count { font-size: 13px; font-weight: 400; color: var(--muted); }
+    .search {
+      width: 100%; padding: 10px 12px; font-size: 16px; /* 16px未満だとiOSで拡大される */
+      border: 1px solid var(--border); border-radius: 10px;
+      background: var(--surface); color: var(--text); outline: none;
+    }
+    .search:focus { border-color: var(--accent); }
+    .memo-list { list-style: none; margin: 0; padding: 4px 12px calc(96px + env(safe-area-inset-bottom)); overflow-y: auto; flex: 1; }
+    .memo-item {
+      display: block; width: 100%; text-align: left;
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 12px 14px; margin-bottom: 8px;
+    }
+    .memo-item[aria-current="true"] { background: var(--selected); border-color: var(--accent); }
+    .memo-title { font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .memo-snippet {
+      color: var(--muted); font-size: 14px; margin-top: 4px;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+      word-break: break-all;
+    }
+    .memo-date { color: var(--muted); font-size: 12px; margin-top: 6px; }
+    mark { background: var(--mark); color: inherit; border-radius: 3px; }
+    .empty { color: var(--muted); text-align: center; padding: 48px 16px; line-height: 1.7; }
+
+    .fab {
+      position: fixed; right: calc(20px + env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom));
+      width: 56px; height: 56px; border-radius: 50%; border: none;
+      background: var(--accent); color: var(--accent-text); font-size: 30px; line-height: 1;
+      box-shadow: 0 4px 14px rgba(0,0,0,.25);
+    }
+
+    /* ---------- 編集 ---------- */
+    .editor-pane {
+      display: none; flex-direction: column;
+      position: fixed; inset: 0; background: var(--surface); z-index: 10;
+    }
+    .app.editing .editor-pane { display: flex; }
+    .editor-toolbar {
+      display: flex; align-items: center; gap: 8px;
+      padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 8px calc(8px + env(safe-area-inset-left));
+      border-bottom: 1px solid var(--border);
+    }
+    .tool {
+      background: none; border: none; padding: 8px 12px; border-radius: 8px; font-size: 16px;
+      min-height: 44px;
+    }
+    .tool:hover { background: var(--bg); }
+    .tool.back { color: var(--accent); }
+    .tool.delete { color: var(--danger); }
+    .status { flex: 1; text-align: center; color: var(--muted); font-size: 13px; }
+    .editor-body {
+      flex: 1; display: flex; flex-direction: column; overflow: hidden;
+      padding: 12px calc(16px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+    }
+    .title-input, .body-input {
+      border: none; outline: none; background: transparent; color: var(--text); width: 100%;
+      font-family: inherit;
+    }
+    .title-input { font-size: 22px; font-weight: 700; padding: 6px 0; }
+    .body-input { flex: 1; font-size: 16px; line-height: 1.7; resize: none; padding: 8px 0; }
+    .placeholder-pane {
+      display: none; flex: 1; align-items: center; justify-content: center; color: var(--muted);
+    }
+
+    /* ---------- PC・タブレット：2カラム ---------- */
+    @media (min-width: 760px) {
+      .list-pane { width: 340px; flex: none; border-right: 1px solid var(--border); }
+      .memo-list { padding-bottom: 16px; }
+      .fab { display: none; }
+      .new-inline { display: inline-block !important; }
+      .editor-pane { position: static; flex: 1; display: none; }
+      .app.editing .editor-pane { display: flex; }
+      .app:not(.editing) .placeholder-pane { display: flex; }
+      .tool.back { display: none; }
+      .status { text-align: left; padding-left: 8px; }
+    }
+    .new-inline {
+      display: none; font-size: 14px; font-weight: 600;
+      background: var(--accent); color: var(--accent-text); border: none; border-radius: 8px; padding: 6px 12px;
+    }
+  </style>
 </head>
 <body>
-<div id="app">
+  <div class="app" id="app">
+    <section class="list-pane" aria-label="メモ一覧">
+      <header class="list-header">
+        <h1>
+          <span>メモ <span class="count" id="count"></span></span>
+          <button class="new-inline" id="newInline" type="button">＋ 新規</button>
+        </h1>
+        <input class="search" id="search" type="search" placeholder="検索（タイトル・本文）" autocomplete="off" aria-label="メモを検索">
+      </header>
+      <ul class="memo-list" id="list"></ul>
+    </section>
 
-  <!-- Title bar (draggable) -->
-  <div class="titlebar">
-    <div class="titlebar-drag"></div>
-    <span class="titlebar-title">AI メモ</span>
-    <button class="btn-icon" id="btnClose" title="閉じる">✕</button>
+    <section class="editor-pane" aria-label="メモの編集">
+      <div class="editor-toolbar">
+        <button class="tool back" id="back" type="button" aria-label="一覧に戻る">‹ 一覧</button>
+        <span class="status" id="status"></span>
+        <button class="tool delete" id="delete" type="button">削除</button>
+      </div>
+      <div class="editor-body">
+        <input class="title-input" id="title" type="text" placeholder="タイトル" aria-label="タイトル">
+        <textarea class="body-input" id="body" placeholder="本文を入力…" aria-label="本文"></textarea>
+      </div>
+    </section>
+
+    <div class="placeholder-pane">メモを選ぶか、「＋ 新規」で作成してください</div>
   </div>
 
-  <!-- Tab bar -->
-  <nav class="tabs">
-    <button class="tab active" data-tab="memo">メモ</button>
-    <button class="tab" data-tab="history">履歴</button>
-    <button class="tab" data-tab="snippets">スニペット</button>
-    <button class="tab" data-tab="settings">設定</button>
-  </nav>
+  <button class="fab" id="fab" type="button" aria-label="新しいメモ">＋</button>
 
-  <!-- Tab panels -->
-  <main class="content">
+  <script>
+    'use strict';
 
-    <!-- ─── メモ ─────────────────────────────────────────── -->
-    <section class="panel active" id="panel-memo">
-      <div class="field">
-        <input type="text" id="memoTitle" class="input" placeholder="タイトル">
-      </div>
-      <div class="field grow">
-        <textarea id="memoBody" class="textarea" placeholder="本文"></textarea>
-      </div>
-      <div id="imageArea" class="image-area">
-        <div id="imageThumbnails" class="image-thumbnails"></div>
-        <p class="image-drop-hint">画像をドロップして添付（最大5枚）</p>
-      </div>
-      <div class="field">
-        <input type="text" id="memoTags" class="input" placeholder="タグ（スペースまたはカンマ区切り）">
-      </div>
-      <div class="field row">
-        <select id="memoSource" class="select">
-          <option value="Claude">Claude</option>
-          <option value="Gemini">Gemini</option>
-          <option value="自分のメモ" selected>自分のメモ</option>
-        </select>
-        <button id="btnSaveMemo" class="btn btn-primary">Notion に保存</button>
-      </div>
-      <div id="memoMsg" class="msg"></div>
-    </section>
+    const STORAGE_KEY = 'memo-app.memos.v1';
 
-    <!-- ─── 履歴 ─────────────────────────────────────────── -->
-    <section class="panel" id="panel-history">
-      <div class="field row">
-        <input type="text" id="historySearch" class="input grow" placeholder="タイトル・本文・タグで検索…">
-        <button id="btnSearch" class="btn btn-secondary">検索</button>
-      </div>
-      <div id="historyList" class="list-container">
-        <p class="hint">「検索」ボタンで履歴を表示します</p>
-      </div>
-      <div id="historyMsg" class="msg"></div>
-    </section>
+    // ---------- 保存と読み込み ----------
+    function loadMemos() {
+      try {
+        const data = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+        return Array.isArray(data) ? data : [];
+      } catch (e) {
+        return [];
+      }
+    }
+    function saveMemos() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(memos));
+        return true;
+      } catch (e) {
+        alert('保存できませんでした。ブラウザの保存容量がいっぱいの可能性があります。');
+        return false;
+      }
+    }
 
-    <!-- ─── スニペット ───────────────────────────────────── -->
-    <section class="panel" id="panel-snippets">
-      <div class="snippet-top">
-        <div class="field row">
-          <span class="section-label">スニペット一覧</span>
-          <button id="btnNewSnippet" class="btn btn-secondary btn-sm">＋ 新規</button>
-        </div>
-        <div id="snippetList" class="list-container">
-          <p class="hint">スニペットがありません</p>
-        </div>
-      </div>
-      <div id="snippetEditor" class="editor hidden">
-        <div class="field">
-          <input type="text" id="snippetName" class="input" placeholder="スニペット名">
-        </div>
-        <div class="field grow">
-          <textarea id="snippetBody" class="textarea"
-                    placeholder="本文（例：{{変数名}} で穴埋め変数）"></textarea>
-        </div>
-        <div class="field row">
-          <button id="btnSaveSnippet" class="btn btn-primary btn-sm">保存</button>
-          <button id="btnCancelSnippet" class="btn btn-ghost btn-sm">キャンセル</button>
-        </div>
-      </div>
-    </section>
+    let memos = loadMemos();
+    let currentId = null;
+    let query = '';
 
-    <!-- ─── 設定 ─────────────────────────────────────────── -->
-    <section class="panel" id="panel-settings">
-      <div class="settings-group">
-        <h3>Notion 連携</h3>
-        <div class="field">
-          <label>API キー</label>
-          <input type="password" id="cfgApiKey" class="input" placeholder="secret_...">
-        </div>
-        <div class="field">
-          <label>データベース ID</label>
-          <input type="text" id="cfgDbId" class="input"
-                 placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
-        </div>
-      </div>
-      <div class="settings-group">
-        <h3>ショートカット</h3>
-        <div class="field">
-          <label>グローバルショートカット</label>
-          <input type="text" id="cfgShortcut" class="input"
-                 placeholder="CommandOrControl+Shift+M">
-        </div>
-      </div>
-      <div class="field">
-        <button id="btnSaveSettings" class="btn btn-primary">設定を保存</button>
-      </div>
-      <div id="settingsMsg" class="msg"></div>
-      <div class="settings-group">
-        <h3>保留中のメモ</h3>
-        <p class="hint" id="pendingInfo">読み込み中…</p>
-        <button id="btnRetry" class="btn btn-secondary btn-sm">再送信を試みる</button>
-        <div id="retryMsg" class="msg"></div>
-      </div>
-    </section>
+    const $ = (id) => document.getElementById(id);
+    const app = $('app'), list = $('list'), search = $('search'), count = $('count');
+    const titleEl = $('title'), bodyEl = $('body'), statusEl = $('status');
 
-  </main>
-</div>
+    // ---------- ユーティリティ ----------
+    function newId() {
+      return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    }
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function highlight(text, q) {
+      if (!q) return escapeHtml(text);
+      const lower = text.toLowerCase(), ql = q.toLowerCase();
+      let out = '', i = 0, hit;
+      while ((hit = lower.indexOf(ql, i)) !== -1) {
+        out += escapeHtml(text.slice(i, hit)) + '<mark>' + escapeHtml(text.slice(hit, hit + q.length)) + '</mark>';
+        i = hit + q.length;
+      }
+      return out + escapeHtml(text.slice(i));
+    }
+    function formatDate(ts) {
+      const d = new Date(ts), now = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const time = pad(d.getHours()) + ':' + pad(d.getMinutes());
+      if (d.toDateString() === now.toDateString()) return '今日 ' + time;
+      const md = (d.getMonth() + 1) + '/' + d.getDate();
+      return (d.getFullYear() === now.getFullYear() ? md : d.getFullYear() + '/' + md) + ' ' + time;
+    }
+    function displayTitle(m) {
+      return m.title.trim() || m.body.trim().split('\n')[0].slice(0, 40) || '無題のメモ';
+    }
+    function snippetFor(m, q) {
+      const body = m.body.replace(/\s+/g, ' ').trim();
+      if (!q) return body.slice(0, 120);
+      const pos = body.toLowerCase().indexOf(q.toLowerCase());
+      if (pos <= 30) return body.slice(0, 120);
+      return '…' + body.slice(pos - 20, pos + 100);
+    }
 
-<!-- ─── 穴埋めダイアログ ─────────────────────────────────── -->
-<div id="fillOverlay" class="overlay hidden">
-  <div class="dialog">
-    <h3 id="fillTitle">変数を入力</h3>
-    <div id="fillFields"></div>
-    <div class="field row" style="margin-top:8px">
-      <button id="btnFillCopy" class="btn btn-primary">コピー</button>
-      <button id="btnFillCancel" class="btn btn-ghost">キャンセル</button>
-    </div>
-  </div>
-</div>
+    // ---------- 一覧の描画 ----------
+    function render() {
+      const q = query.trim();
+      const ql = q.toLowerCase();
+      const sorted = [...memos].sort((a, b) => b.updatedAt - a.updatedAt);
+      const shown = q
+        ? sorted.filter((m) => (m.title + '\n' + m.body).toLowerCase().includes(ql))
+        : sorted;
 
-<script src="renderer.js"></script>
+      count.textContent = q ? `${shown.length} / ${memos.length} 件` : `${memos.length} 件`;
+
+      if (shown.length === 0) {
+        list.innerHTML = '<li class="empty">' +
+          (memos.length === 0 ? 'まだメモがありません。<br>右下の「＋」から作成できます。' : '「' + escapeHtml(q) + '」に一致するメモはありません。') +
+          '</li>';
+        return;
+      }
+
+      list.innerHTML = shown.map((m) =>
+        '<li><button type="button" class="memo-item" data-id="' + m.id + '"' +
+        (m.id === currentId ? ' aria-current="true"' : '') + '>' +
+        '<div class="memo-title">' + highlight(displayTitle(m), q) + '</div>' +
+        (m.body.trim() ? '<div class="memo-snippet">' + highlight(snippetFor(m, q), q) + '</div>' : '') +
+        '<div class="memo-date">' + formatDate(m.updatedAt) + '</div>' +
+        '</button></li>'
+      ).join('');
+    }
+
+    // ---------- 編集 ----------
+    function openMemo(id) {
+      const m = memos.find((x) => x.id === id);
+      if (!m) return;
+      currentId = id;
+      titleEl.value = m.title;
+      bodyEl.value = m.body;
+      statusEl.textContent = '更新 ' + formatDate(m.updatedAt);
+      app.classList.add('editing');
+      render();
+    }
+
+    function createMemo() {
+      const now = Date.now();
+      const m = { id: newId(), title: '', body: '', createdAt: now, updatedAt: now };
+      memos.push(m);
+      saveMemos();
+      query = '';
+      search.value = '';
+      openMemo(m.id);
+      titleEl.focus();
+    }
+
+    let saveTimer = null;
+    function onEdit() {
+      const m = memos.find((x) => x.id === currentId);
+      if (!m) return;
+      m.title = titleEl.value;
+      m.body = bodyEl.value;
+      m.updatedAt = Date.now();
+      statusEl.textContent = '保存中…';
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        if (saveMemos()) statusEl.textContent = '保存しました';
+        render();
+      }, 300);
+    }
+
+    function flushSave() {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+        saveMemos();
+      }
+    }
+
+    function closeEditor() {
+      flushSave();
+      // 何も書かれていない新規メモは残さない
+      const m = memos.find((x) => x.id === currentId);
+      if (m && !m.title.trim() && !m.body.trim()) {
+        memos = memos.filter((x) => x.id !== m.id);
+        saveMemos();
+      }
+      currentId = null;
+      app.classList.remove('editing');
+      render();
+    }
+
+    function deleteMemo() {
+      const m = memos.find((x) => x.id === currentId);
+      if (!m) return;
+      if (!confirm('「' + displayTitle(m) + '」を削除しますか？\nこの操作は取り消せません。')) return;
+      clearTimeout(saveTimer);
+      saveTimer = null;
+      memos = memos.filter((x) => x.id !== m.id);
+      saveMemos();
+      currentId = null;
+      app.classList.remove('editing');
+      render();
+    }
+
+    // ---------- イベント ----------
+    list.addEventListener('click', (e) => {
+      const item = e.target.closest('.memo-item');
+      if (!item) return;
+      if (currentId && currentId !== item.dataset.id) closeEditor();
+      openMemo(item.dataset.id);
+    });
+    search.addEventListener('input', () => { query = search.value; render(); });
+    $('fab').addEventListener('click', createMemo);
+    $('newInline').addEventListener('click', () => { if (currentId) closeEditor(); createMemo(); });
+    $('back').addEventListener('click', closeEditor);
+    $('delete').addEventListener('click', deleteMemo);
+    titleEl.addEventListener('input', onEdit);
+    bodyEl.addEventListener('input', onEdit);
+    titleEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); bodyEl.focus(); }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && currentId) closeEditor();
+    });
+    window.addEventListener('pagehide', flushSave);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
+    // 別タブで変更されたら反映
+    window.addEventListener('storage', (e) => {
+      if (e.key !== STORAGE_KEY) return;
+      memos = loadMemos();
+      if (currentId && !memos.some((x) => x.id === currentId)) {
+        currentId = null;
+        app.classList.remove('editing');
+      }
+      render();
+    });
+
+    render();
+  </script>
 </body>
 </html>
